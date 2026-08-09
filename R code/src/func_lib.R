@@ -36,6 +36,19 @@ MH <- function(init=0, M=200, num_burn=100, step_size=0.1, func, ...){
   return(param[M])
 }
 
+# Vectorized Metropolis-Hastings
+MH_vec <- function(init, M=200, step_size=0.1, func, ...){
+  cur <- init
+  n <- length(cur)
+  for (m in 2:M){
+    cand <- cur + rnorm(n, mean=0, sd=step_size)
+    log_r <- func(cand, ...) - func(cur, ...)
+    accept <- log(runif(n)) <= log_r
+    cur[accept] <- cand[accept]
+  }
+  return(cur)
+}
+
 # Approach to solve orthogonal procrustes problem
 OP <- function(L_list, tol=10^-5, itermax=50){
   iter <- 1
