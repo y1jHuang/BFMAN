@@ -1,38 +1,48 @@
-### Data generation
+### Data generation for the simulation study (manuscript, Tables 1-2)
+### Generates the seven scenarios of the revised manuscript. Slab scores are
+### drawn EXACTLY: pMOM(1/(3 theta)) via rpmom() (Corollary 2.2), or
+### N(0, 1/theta); both give Var(eta) = 1.
 source("../../src/func_lib.R")
-# Initialization
+
 num_rep <- 50 # number of replications
-N <- 300 # number of observations
-p <- 30 # number of predictors
-k <- 4 # true number of factors
-# theta <- seq(0.6, by = -0.1, length.out = k) # sparsity parameter
-theta <- c(0.5, 0.4, 0.35, 0.3)
+settings <- list(
+  S1 = list(N = 100, p = 20, k = 3, theta = rep(0.4, 3),              slab = "pmom"),
+  S2 = list(N = 300, p = 20, k = 3, theta = c(0.8, 0.6, 0.4),         slab = "pmom"),
+  S3 = list(N = 300, p = 20, k = 3, theta = c(0.8, 0.6, 0.4),         slab = "norm"),
+  S4 = list(N = 50,  p = 60, k = 6, theta = seq(0.9, 0.4, by = -0.1), slab = "pmom"),
+  # S5: theta = 0.4 as in the manuscript; the earlier 'scenario5b' files may
+  # have used a different theta -- please confirm before rerunning.
+  S5 = list(N = 500, p = 40, k = 4, theta = rep(0.4, 4),              slab = "pmom"),
+  S6 = list(N = 500, p = 40, k = 4, theta = rep(0.4, 4),              slab = "norm"),
+  S7 = list(N = 200, p = 30, k = 4, theta = c(0.35, 0.30, 0.25, 0.20), slab = "pmom")
+)
 
-gen_eta <- function(Z, theta){
-  Z <- as.matrix(Z)
-  num_slab <- sum(Z)
-  eta <- matrix(0, nrow(Z), ncol(Z))
-  # rand <- sapply(1:num_slab, function(x){MH(func=pmom, step_size=1, psi=0.5)})
-  # eta[Z==1] <- rand
-  eta <- sapply(1:dim(Z)[2], function(h) MH(n=dim(Z)[1], m=100*dim(Z)[1], func=pmom, step_size=1, psi=1 / 3 / theta[h]) * Z[, h])
-  # eta <- sapply(1:dim(Z)[2], function(h) rnorm(n=dim(Z)[1], mean=0, sd=sqrt(1/ theta[h])) * Z[, h])
-  return(eta)
+gen_eta <- function(Z, theta, slab){
+  sapply(seq_along(theta), function(h){
+    n <- nrow(Z)
+    if (slab == "pmom") {
+      draw <- rpmom(n, psi = 1 / (3 * theta[h]))
+    } else {
+      draw <- rnorm(n, mean = 0, sd = sqrt(1 / theta[h]))
+    }
+    draw * Z[, h]
+  })
 }
-data <- lapply(1:num_rep, function(rep){
-  Lambda_flg01 <- sapply(1:k, function(i) rbinom(p, 1, 0.7))
-  Lambda_flgnp <- matrix(ifelse(runif(p*k) > 0.5, 1, -1), p, k)
-  Lambda <- matrix(1, p, k) * Lambda_flg01 * Lambda_flgnp
-  # Lambda <- matrix(runif(p*k, 0.8, 1), p, k) * Lambda_flg01 * Lambda_flgnp
-  # Lambda <- LaplacesDemon::rmvn(p, Sigma=diag(k))
-  Z <- sapply(theta, function(p){rbinom(N, 1, p)})
-  eta <- gen_eta(Z, theta)
-  # Sigma <- diag(1/rgamma(p, shape=1, rate=0.25))
-  Sigma <- diag(runif(p, 0, 1))
-  epsilon <- LaplacesDemon::rmvn(N, 0, Sigma)
-  Y <- eta %*% t(Lambda) + epsilon
-  return(list(Y=Y, Lambda=Lambda, eta=eta, Sigma=Sigma))
-})
 
-# Save data
-file_name <- sprintf("../data/simul_data_p%d_k%d_n%d_rep%d_scenario45.RData", p, k, N, num_rep)
-save(data, file=file_name)
+set.seed(2026)
+for (s in names(settings)){
+  st <- settings[[s]]
+  data <- lapply(1:num_rep, function(rep){
+    Lambda <- LaplacesDemon::rmvn(st$p, Sigma = diag(st$k))
+    Z <- sapply(st$theta, function(th) rbinom(st$N, 1, th))
+    eta <- gen_eta(Z, st$theta, st$slab)
+    Sigma <- diag(runif(st$p, 0, 1))
+    epsilon <- LaplacesDemon::rmvn(st$N, 0, Sigma)
+    Y <- eta %*% t(Lambda) + epsilon
+    list(Y = Y, Lambda = Lambda, eta = eta, Z = Z, Sigma = Sigma)
+  })
+  setting <- st
+  file_name <- sprintf("../data/simul_data_%s_%s_p%d_k%d_n%d_rep%d.RData",
+                       s, st$slab, st$p, st$k, st$N, num_rep)
+  save(data, setting, file = file_name)
+}
